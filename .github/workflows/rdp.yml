@@ -1,0 +1,64 @@
+name: Windows-RDP
+
+on:
+  workflow_dispatch:
+    inputs:
+      crd_command:
+        description: 'remotedesktop.google.com/headless se Windows (PowerShell) command paste karo'
+        required: true
+        type: string
+      pin:
+        description: '6-digit PIN'
+        required: true
+        default: '123456'
+        type: string
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Install Chrome Remote Desktop
+        timeout-minutes: 5
+        run: |
+          $msiPath = Join-Path $PWD "crd.msi"
+          Invoke-WebRequest -Uri "https://dl.google.com/edgedl/chrome-remote-desktop/chromeremotedesktophost.msi" -OutFile $msiPath
+          Start-Process msiexec.exe -Wait -ArgumentList "/i `"$msiPath`" /qn /norestart"
+          net user runneradmin "MyPassword123#"
+
+      - name: Start Chrome Remote Desktop
+        timeout-minutes: 3
+        env:
+          CRD_CMD: ${{ github.event.inputs.crd_command }}
+          CRD_PIN: ${{ github.event.inputs.pin }}
+        run: |
+          if ($env:CRD_CMD -match '--code="([^"]+)"') {
+            $authCode = $Matches[1]
+          } elseif ($env:CRD_CMD -match '--code=([^\s]+)') {
+            $authCode = $Matches[1]
+          } else {
+            $authCode = $env:CRD_CMD.Trim()
+          }
+
+          $exe = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) "Google\Chrome Remote Desktop\CurrentVersion\remoting_start_host.exe"
+          if (-not (Test-Path $exe)) {
+            $exe = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) "Google\Chrome Remote Desktop\CurrentVersion\remoting_start_host.exe"
+          }
+
+          & $exe --code="$authCode" --redirect-url="https://remotedesktop.google.com/_/oauthredirect" --name="GitHub-RDP" --pin="$env:CRD_PIN"
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Setup fail hua! Naya fresh command remotedesktop.google.com/headless se copy karke dobara run karo."
+            exit 1
+          }
+
+          Write-Host "========================================="
+          Write-Host "READY! Chrome me kholo: https://remotedesktop.google.com/access"
+          Write-Host "PC Name: GitHub-RDP"
+          Write-Host "PIN: $env:CRD_PIN"
+          Write-Host "Windows Password (agar mange): MyPassword123#"
+          Write-Host "========================================="
+
+      - name: Keep RDP Alive
+        run: |
+          Start-Sleep -Seconds 21000
